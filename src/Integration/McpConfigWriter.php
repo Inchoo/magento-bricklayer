@@ -16,16 +16,47 @@ class McpConfigWriter
     ) {
     }
 
+    /**
+     * Write the shared MCP server config into .mcp.json.
+     *
+     * If the file already exists, only the mcpServers.magento-bricklayer entry
+     * is replaced or added so that other servers and user-managed settings in
+     * the same file are preserved.
+     */
     public function writeMcpConfig(string $envType = 'native'): void
     {
-        $config = [
-            'mcpServers' => [
-                'magento-bricklayer' => $this->getMcpServerConfig($envType),
-            ],
-        ];
+        $this->writeJsonServerEntry($this->projectRoot . '/.mcp.json', $envType);
+    }
 
-        $json = json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        file_put_contents($this->projectRoot . '/.mcp.json', $json . "\n");
+    /**
+     * Set the mcpServers.magento-bricklayer entry in a JSON config file,
+     * keeping everything else. A file that does not hold a JSON object has
+     * nothing that can be merged and is replaced.
+     */
+    private function writeJsonServerEntry(string $configPath, string $envType): void
+    {
+        $existing = file_exists($configPath) ? (string) file_get_contents($configPath) : '';
+
+        // Decode to objects, not arrays: an empty {} (e.g. "env": {}) would
+        // otherwise be written back as [].
+        $config = json_decode($existing);
+        if (!$config instanceof \stdClass) {
+            $config = new \stdClass();
+        }
+
+        $servers = $config->mcpServers ?? null;
+        if (!$servers instanceof \stdClass) {
+            $servers = new \stdClass();
+        }
+
+        $servers->{'magento-bricklayer'} = $this->getMcpServerConfig($envType);
+        $config->mcpServers = $servers;
+
+        $json = json_encode(
+            $config,
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION
+        );
+        file_put_contents($configPath, $json . "\n");
     }
 
     /** @return array<string, mixed> */
@@ -160,6 +191,10 @@ class McpConfigWriter
         return $projectName . '-php';
     }
 
+    /**
+     * Write the PhpStorm MCP server config into .idea/mcp.json, preserving
+     * existing content the same way as writeMcpConfig().
+     */
     public function writePhpStormConfig(string $envType = 'native'): void
     {
         $ideaDir = $this->projectRoot . '/.idea';
@@ -167,14 +202,7 @@ class McpConfigWriter
             mkdir($ideaDir, 0755, true);
         }
 
-        $config = [
-            'mcpServers' => [
-                'magento-bricklayer' => $this->getMcpServerConfig($envType),
-            ],
-        ];
-
-        $json = json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        file_put_contents($ideaDir . '/mcp.json', $json . "\n");
+        $this->writeJsonServerEntry($ideaDir . '/mcp.json', $envType);
     }
 
     /**
